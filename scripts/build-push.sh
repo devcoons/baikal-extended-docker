@@ -4,7 +4,7 @@
 # Usage:
 #   ./scripts/build-push.sh              # build only
 #   ./scripts/build-push.sh --push       # build and push
-#   ./scripts/build-push.sh --push 0.11.1
+#   ./scripts/build-push.sh --push 0.13.1
 #
 # Prerequisites:
 #   git submodule update --init --recursive

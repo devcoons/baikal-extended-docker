@@ -108,7 +108,7 @@ final class Config
             $db['mysql_password'] ?? '',
             $options
         );
-        $pdo->exec('SET NAMES UTF8');
+        $pdo->exec('SET NAMES utf8mb4');
 
         return $pdo;
     }

@@ -10,12 +10,21 @@ FROM docker.io/library/composer:2 AS builder
 WORKDIR /build
 
 COPY src/composer.json ./
-RUN composer config platform.php 8.2
+# Baïkal pins dependency ranges; Composer 2 now refuses packages with published
+# advisories even when no patched release exists inside those ranges.
+RUN composer config platform.php 8.2 \
+    && composer config policy.advisories.block false
 
 COPY src/Core ./Core
 COPY src/html ./html
 COPY src/Specific/.htaccess ./Specific/.htaccess
 COPY src/LICENSE src/README.md ./
+
+# Baïkal 0.12+ ships html/*.php and static assets as relative symlinks.
+RUN test -r html/index.php \
+    && test -r html/admin/index.php \
+    && test -r html/admin/install/index.php \
+    && test -d html/res/core
 
 # Apply our patches to the pristine Baikal submodule sources. The build fails
 # loudly if a patch no longer applies (e.g. after a Baikal upgrade), so the hook
@@ -32,6 +41,10 @@ RUN apk add --no-cache patch \
 RUN mkdir -p Specific/db config \
     && touch Specific/db/.empty config/.empty \
     && composer install --no-interaction --no-dev --prefer-dist --optimize-autoloader \
+    && test -r Core/Resources/Web/Bootstrap/css/bootstrap.min.css \
+    && test -r Core/Resources/Web/Bootstrap/js/bootstrap.bundle.min.js \
+    && test -r Core/Resources/Web/FontAwesome/css/all.min.css \
+    && test -r Core/Resources/Web/JQuery/jquery.min.js \
     && rm -f composer.json composer.lock
 
 FROM docker.io/library/php:8.2-apache-bookworm
@@ -42,7 +55,8 @@ LABEL org.opencontainers.image.title="Baïkal" \
       org.opencontainers.image.licenses="GPL-3.0-only"
 
 ENV BAIKAL_HOME=/var/www/baikal \
-    BAIKAL_EXT_HOME=/opt/baikal-ext
+    BAIKAL_EXT_HOME=/opt/baikal-ext \
+    BAIKAL_TRUST_PROXY=true
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -52,7 +66,7 @@ RUN apt-get update \
         inotify-tools \
     && rm -rf /var/lib/apt/lists/* \
     && docker-php-ext-install curl pdo_mysql pdo_pgsql pgsql \
-    && a2enmod rewrite headers \
+    && a2enmod rewrite headers setenvif \
     && sed 's/expose_php = On/expose_php = Off/' \
         /usr/local/etc/php/php.ini-production > /usr/local/etc/php/php.ini
 
@@ -67,6 +81,8 @@ RUN ln -sf ${BAIKAL_EXT_HOME}/bin/baikal-birthdays /usr/local/bin/baikal-birthda
     && chmod +x ${BAIKAL_EXT_HOME}/bin/baikal-birthdays ${BAIKAL_EXT_HOME}/bin/birthday-watch ${BAIKAL_EXT_HOME}/bin/baikal-backup
 
 COPY docker/apache.conf /etc/apache2/sites-available/000-default.conf
+COPY docker/php/reverse-proxy.php /usr/local/share/baikal/reverse-proxy.php
+COPY docker/php/reverse-proxy.ini /usr/local/etc/php/conf.d/baikal-reverse-proxy.ini
 COPY docker/docker-entrypoint.sh /docker-entrypoint.sh
 COPY docker/docker-entrypoint.d/ /docker-entrypoint.d/
 

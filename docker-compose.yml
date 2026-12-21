@@ -10,6 +10,11 @@ services:
       # Optional Apache directives (silence ServerName warnings, virtual hosts)
       BAIKAL_SERVERNAME: ${BAIKAL_SERVERNAME:-}
       BAIKAL_SERVERALIAS: ${BAIKAL_SERVERALIAS:-}
+      # Honour reverse-proxy forwarded headers when generating public URLs.
+      BAIKAL_TRUST_PROXY: ${BAIKAL_TRUST_PROXY:-true}
+      # BAIKAL_TRUSTED_PROXIES: "172.16.0.0/12,192.168.0.0/16"
+      # Fallback when the proxy hides the public host/port:
+      # BAIKAL_PUBLIC_URL: https://teras:11000
       # Set to any value to skip chown on config/Specific at startup
       # BAIKAL_SKIP_CHOWN: "1"
       # --- Occasion-sync extension (src_ext): birthdays + anniversaries ---

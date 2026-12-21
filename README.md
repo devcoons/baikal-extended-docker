@@ -39,7 +39,7 @@ Published image: **`docker.io/devcoons/baikal-extended`**
 
 ## What you get
 
-- **Baïkal** on Apache + PHP 8.2 (CalDAV, CardDAV, admin UI).
+- **Baïkal 0.13.1** on Apache + PHP 8.2 (CalDAV, CardDAV, admin UI).
 - **Multi-arch**: builds for `linux/amd64`, `linux/arm64`, `linux/arm/v7`, etc.
 - **Birthday & anniversary reminders**: for any user with a calendar named
   `Important Dates`, every contact with a birthday/anniversary gets an all-day
@@ -65,7 +65,7 @@ docker run -d --name baikal \
   -p 8080:80 \
   -v baikal-config:/var/www/baikal/config \
   -v baikal-specific:/var/www/baikal/Specific \
-  docker.io/devcoons/baikal-extended:0.11.1
+  docker.io/devcoons/baikal-extended:0.13.1
 ```
 
 Then open <http://localhost:8080/admin/install/> and complete the web installer.
@@ -77,7 +77,7 @@ name: baikal
 
 services:
   baikal:
-    image: docker.io/devcoons/baikal-extended:0.11.1
+    image: docker.io/devcoons/baikal-extended:0.13.1
     container_name: baikal
     restart: always
     ports:
@@ -275,8 +275,21 @@ Tunables: `BAIKAL_EXT_BACKUP_ENABLED`, `BAIKAL_EXT_BACKUP_CRON`, `BAIKAL_EXT_BAC
 ## Behind a reverse proxy (Caddy + HTTPS)
 
 The container serves plain HTTP on port **80**. Put a TLS-terminating proxy in
-front of it. Baïkal honors `X-Forwarded-Proto`, so HTTPS URLs are generated
-correctly.
+front of it.
+
+Baïkal builds absolute links (CSS, JavaScript, redirects, CalDAV URLs) from the
+host and protocol of the request it receives. Behind Docker that request often
+arrives as `http://baikal:80`, which a browser cannot open. This image corrects
+that **without modifying Baïkal**:
+
+- It trusts `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Forwarded-Port` and the
+  RFC 7239 `Forwarded` header (`BAIKAL_TRUST_PROXY=true` by default).
+- If the proxy rewrites `Host` to the container name and does not send those
+  headers, set `BAIKAL_PUBLIC_URL` to the address users actually open, for
+  example `https://teras:11000`.
+
+Caddy already forwards the original `Host` plus `X-Forwarded-*`, so the default
+setup works as soon as clients use the public URL.
 
 `docker-compose.yml`:
 
@@ -285,7 +298,7 @@ name: baikal
 
 services:
   baikal:
-    image: docker.io/devcoons/baikal-extended:0.11.1
+    image: docker.io/devcoons/baikal-extended:0.13.1
     container_name: baikal
     restart: always
     expose:
@@ -295,6 +308,8 @@ services:
       - ./baikal/Specific:/var/www/baikal/Specific
     environment:
       - TZ=Europe/Paris
+      # Optional fallback when the proxy hides the public host:
+      # BAIKAL_PUBLIC_URL: https://teras:11000
 
   caddy:
     image: caddy:2
@@ -317,10 +332,15 @@ volumes:
 Minimal `Caddyfile`:
 
 ```caddyfile
-your.domain.com {
+teras:11000 {
     reverse_proxy baikal:80
 }
 ```
+
+If you publish the container port directly to untrusted clients, set
+`BAIKAL_TRUST_PROXY=false` so a caller cannot spoof forwarded headers. You can
+also restrict trust to the proxy address with `BAIKAL_TRUSTED_PROXIES`
+(comma-separated IPs or CIDR ranges).
 
 > Set `TZ` (container clock) and Baïkal's own `system.timezone` (in the installer)
 > to the same zone, so the 08:00 birthday reminders fire at the right local time.
@@ -471,6 +491,9 @@ rootful and Docker variants.
 | `BAIKAL_SERVERNAME` | _(unset)_ | Apache `ServerName` (e.g. `dav.example.com`) |
 | `BAIKAL_SERVERALIAS` | _(unset)_ | Apache `ServerAlias` (space-separated) |
 | `BAIKAL_SKIP_CHOWN` | _(unset)_ | If set, skip `chown` of `config/` & `Specific/` at startup |
+| `BAIKAL_TRUST_PROXY` | `true` | Honour `X-Forwarded-*` / `Forwarded` when building public URLs |
+| `BAIKAL_TRUSTED_PROXIES` | _(unset)_ | If set, trust forwarded headers only from these IPs/CIDRs |
+| `BAIKAL_PUBLIC_URL` | _(unset)_ | Force the public origin, e.g. `https://teras:11000` |
 | `TZ` | _(image default)_ | Container timezone |
 
 ### Birthday & anniversary extension
@@ -521,7 +544,7 @@ Official `php`/`composer` base images are multi-arch. Use Buildx:
 docker buildx create --name baikal-builder --use 2>/dev/null || docker buildx use baikal-builder
 docker buildx build \
   --platform linux/amd64,linux/arm64,linux/arm/v7 \
-  -t docker.io/devcoons/baikal-extended:0.11.1 \
+  -t docker.io/devcoons/baikal-extended:0.13.1 \
   -t docker.io/devcoons/baikal-extended:latest \
   --push \
   .
@@ -573,6 +596,7 @@ fails at the patch step — update `src_ext/patches/` to match.
 ├── docker-compose.yml              # full stack: baikal + autoheal (+ optional mysql)
 ├── docker/
 │   ├── apache.conf
+│   ├── php/                        # reverse-proxy URL fix (auto_prepend, no Baïkal edits)
 │   ├── docker-entrypoint.sh
 │   └── docker-entrypoint.d/        # startup hooks (db dir, perms, cron, watcher, backups)
 ├── src_ext/                        # occasion-reminders + backup extension (NOT in submodule)
